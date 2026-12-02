@@ -1,0 +1,12 @@
+{
+	"folders": [
+		{
+			"path": "../../../../../Blueprint/the-blueprint-web"
+		},
+		{
+			"name": "SynapSense Seizure Detector",
+			"path": ".."
+		}
+	],
+	"settings": {}
+}
