@@ -8,13 +8,14 @@
 
 // #include "imu_sampling.h"   // teammate: sampling + ring buffer
 // #include "features.h"       // teammate: window → WindowSummary
-// #include "ble_alert.h"      // teammate: BLE notify
+#include "ble_alert.h"      // teammate: BLE notify
 // (your labeler can live in fsm.cpp or its own labeler.h)
 
 volatile bool button_flag = false;
 void onButton() { button_flag = true; }          // ISR: set flag only
 
-void ble_send_alert(const EventRecord& r);
+// Delete
+// void ble_send_alert(const EventRecord& r);
 
 void setup() {
   Serial.begin(115200);
@@ -92,10 +93,10 @@ void loop() {
 //   delay(200);
 // }
 
-
-void ble_send_alert(const EventRecord& r) {
-  Serial.print("ALERT  confidence=");
-  Serial.print(r.confidence);
-  Serial.print("  start_ms=");
-  Serial.print(r.start_time_ms);
-}
+// Delete
+// void ble_send_alert(const EventRecord& r) {
+//  Serial.print("ALERT  confidence=");
+//  Serial.print(r.confidence);
+//  Serial.print("  start_ms=");
+//  Serial.print(r.start_time_ms);
+// }
