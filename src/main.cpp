@@ -3,8 +3,11 @@
 #include <Wire.h>
 #include "fsm.h"
 #include "window_summary.h"
+#include "features.h"     // FS, N, Features, computeAll()
+#include "imu_sampling.h" // imu, buf, imu_init(), fillBuffer()
 
 // #include "./window_summary.h"
+// #include "ble_alert.h"      // teammate: BLE notify
 
 // #include "imu_sampling.h"   // teammate: sampling + ring buffer
 // #include "features.h"       // teammate: window → WindowSummary
@@ -19,7 +22,10 @@ void onButton() { button_flag = true; }          // ISR: set flag only
 
 void setup() {
   Serial.begin(115200);
-  imu_init();                                     // teammate
+  unsigned long start = millis();
+  while (!Serial && millis() - start < 2000);    // wait up to 2 s for Serial Monitor
+
+  imu_init();
   ble_init();                                     // teammate
   pinMode(LED_BUILTIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
@@ -28,28 +34,32 @@ void setup() {
 }
 
 void loop() {
-  imu_service();                                  // teammate: takes samples when the timer says so
+  if (!imu_window_ready()) return;                  // wait for watermark
+  fillBuffer();
 
-  if (window_ready()) {                           // once per second
-    WindowSummary s = compute_window_summary();   // teammate
-    s.label = label_window(s);                    // you (option B)
+  Features f = computeAll(buf, imu);
+  Serial.print("Accel RMS: "); Serial.print(f.accRms, 3);  Serial.print(' ');
+  Serial.print("Gyro RMS: "); Serial.print(f.gyroRms, 2); Serial.print(' ');
+  Serial.print("Saturated: "); Serial.println(f.sat);
 
-    bool pressed = button_flag;
-    button_flag = false;                          // read and clear
+  WindowSummary s = compute_window_summary();   // teammate
+  s.label = label_window(s);                    // you (option B)
 
-    switch (fsm_update(s, pressed, millis())) {
-      case EVT_PRE_ALERT:     /* LED on / blink */            
-        break;
-      case EVT_CANCELLED:     /* LED off */                   
-        break;
-      case EVT_SEND_ALERT:    
-        ble_send_alert(fsm_last_event_record()); 
-        break;
-      case EVT_COOLDOWN_DONE: /* LED off */                   
-        break;
-      case EVT_NONE:          
-        break;
-    }
+  bool pressed = button_flag;
+  button_flag = false;                          // read and clear
+
+  switch (fsm_update(s, pressed, millis())) {
+    case EVT_PRE_ALERT:     /* LED on / blink */            
+      break;
+    case EVT_CANCELLED:     /* LED off */                   
+      break;
+    case EVT_SEND_ALERT:    
+      ble_send_alert(fsm_last_event_record()); 
+      break;
+    case EVT_COOLDOWN_DONE: /* LED off */                   
+      break;
+    case EVT_NONE:          
+      break;
   }
 }
 // LSM6DS3 myIMU(I2C_MODE, 0x6A);
