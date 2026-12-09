@@ -98,15 +98,20 @@ bool ble_send_alert(const EventRecord& r)
         return false;
     }
 
-    char payload[32];
+    uint32_t total_seconds = r.start_time_ms / 1000UL;
+    uint32_t minutes = total_seconds / 60UL;
+    uint32_t seconds = total_seconds % 60UL;
+
+    char payload[24];
 
     snprintf(
         payload,
         sizeof(payload),
-        "A,%.2f,%lu",
-        (double) r.confidence,
-        (unsigned long) r.start_time_ms
+        "Seizure detected at %02lu:%02lu",
+        (unsigned long) minutes,
+        (unsigned long) seconds
     );
+
 
     size_t bytesSent =
         bleuart.write(
