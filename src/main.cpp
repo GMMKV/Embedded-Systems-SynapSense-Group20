@@ -1,24 +1,30 @@
 #include <Arduino.h>
-#include "LSM6DS3.h"
-#include <Wire.h>
-#include "fsm.h"
-#include "window_summary.h"
-#include "features.h"     // FS, N, Features, computeAll()
-#include "imu_sampling.h" // imu, buf, imu_init(), fillBuffer()
+#include "imu_sampling.h"   // imu, buf, imu_init(), fillBuffer()
+#include "features.h"       // Features, computeAll(), compute_window_summary()
+#include "labeler.h"        // label_window()
+#include "fsm.h"            // fsm_init(), fsm_update()
+#include "ble_alert.h"      // ble_init(), ble_send_alert()
 
-// #include "./window_summary.h"
-// #include "ble_alert.h"      // teammate: BLE notify
-
-// #include "imu_sampling.h"   // teammate: sampling + ring buffer
-// #include "features.h"       // teammate: window → WindowSummary
-#include "ble_alert.h"      // teammate: BLE notify
-// (your labeler can live in fsm.cpp or its own labeler.h)
+// Cancel button — disabled for now. To enable: uncomment this block and the two
+// #ifndef BUTTON_PIN
+// #define BUTTON_PIN D1
+// #endif
 
 volatile bool button_flag = false;
 void onButton() { button_flag = true; }          // ISR: set flag only
 
-// Delete
-// void ble_send_alert(const EventRecord& r);
+// Printable label names, in the same order as enum Label (window_summary.h)
+static const char* const LABEL_NAMES[] = { "STILL", "STIFF", "ACTIVE", "RHYTHMIC", "INVALID" };
+
+// One debug line per window
+static void printWindow(const Features& f, Label label) {
+  Serial.print("Accel RMS: "); Serial.print(f.accRms, 3);  Serial.print(' ');
+  Serial.print("Gyro RMS: ");  Serial.print(f.gyroRms, 2); Serial.print(' ');
+  Serial.print("Saturated: "); Serial.print(f.sat);        Serial.print(' ');
+  Serial.print("Freq: ");      Serial.print(f.freq, 2);    Serial.print(' ');
+  Serial.print("Per: ");       Serial.print(f.periodicity, 2); Serial.print(' ');
+  Serial.print("Label: ");     Serial.println(LABEL_NAMES[label]);
+}
 
 void setup() {
   Serial.begin(115200);
@@ -28,8 +34,8 @@ void setup() {
   imu_init();
   ble_init();                                     // teammate
   pinMode(LED_BUILTIN, OUTPUT);
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), onButton, FALLING);
+  // pinMode(BUTTON_PIN, INPUT_PULLUP);
+  // attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), onButton, FALLING);
   fsm_init();
 }
 
@@ -38,27 +44,24 @@ void loop() {
   fillBuffer();
 
   Features f = computeAll(buf, imu);
-  Serial.print("Accel RMS: "); Serial.print(f.accRms, 3);  Serial.print(' ');
-  Serial.print("Gyro RMS: "); Serial.print(f.gyroRms, 2); Serial.print(' ');
-  Serial.print("Saturated: "); Serial.println(f.sat);
-
-  WindowSummary s = compute_window_summary();
-  s.label = label_window(s);
+  WindowSummary s = compute_window_summary(f);
+  s.label = label_window(f);
+  printWindow(f, s.label);
 
   bool pressed = button_flag;
   button_flag = false;
 
   switch (fsm_update(s, pressed, millis())) {
-    case EVT_PRE_ALERT:     /* LED on / blink */            
+    case EVT_PRE_ALERT:     /* LED on / blink */
       break;
-    case EVT_CANCELLED:     /* LED off */                   
+    case EVT_CANCELLED:     /* LED off */
       break;
-    case EVT_SEND_ALERT:    
-      ble_send_alert(fsm_last_event_record()); 
+    case EVT_SEND_ALERT:
+      ble_send_alert(fsm_last_event_record());
       break;
-    case EVT_COOLDOWN_DONE: /* LED off */                   
+    case EVT_COOLDOWN_DONE: /* LED off */
       break;
-    case EVT_NONE:          
+    case EVT_NONE:
       break;
   }
 }

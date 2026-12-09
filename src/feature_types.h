@@ -1,0 +1,13 @@
+#pragma once
+// Plain types shared by firmware and host-side tests (no Arduino includes).
+
+const int FS = 52;   // sample rate, Hz
+const int N  = 64;   // samples per window (~1.23 s); power of 2 for the FFT
+
+struct Features {
+  float accRms;    // g   : RMS of gravity-removed acceleration
+  float gyroRms;   // dps : RMS of rotation rate
+  float freq;      // Hz  : dominant movement frequency (0 for a flat window)
+  float periodicity; // 0-1 : share of movement energy at that frequency
+  int   sat;       // number of saturated raw samples
+};
