@@ -26,14 +26,42 @@ static void printWindow(const Features& f, Label label) {
   Serial.print("Label: ");     Serial.println(LABEL_NAMES[label]);
 }
 
+// Led helper
+static void led_off()
+{
+    digitalWrite(LED_RED, HIGH);
+    digitalWrite(LED_GREEN, HIGH);
+    digitalWrite(LED_BLUE, HIGH);
+}
+
+static void led_blue()
+{
+    led_off();
+    digitalWrite(LED_BLUE, LOW);
+}
+
+static void led_green()
+{
+    led_off();
+    digitalWrite(LED_GREEN, LOW);
+}
+
+static void led_red()
+{
+    led_off();
+    digitalWrite(LED_RED, LOW);
+}
+
 void setup() {
   Serial.begin(115200);
   unsigned long start = millis();
   while (!Serial && millis() - start < 2000);    // wait up to 2 s for Serial Monitor
 
   imu_init();
-  ble_init();                                     // teammate
-  pinMode(LED_BUILTIN, OUTPUT);
+  ble_init();                                     
+  pinMode(LED_RED, OUTPUT); // error
+  pinMode(LED_GREEN, OUTPUT); // notification sent
+  pinMode(LED_BLUE, OUTPUT); // seizure detected
   // pinMode(BUTTON_PIN, INPUT_PULLUP);
   // attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), onButton, FALLING);
   fsm_init();
@@ -52,14 +80,36 @@ void loop() {
   button_flag = false;                          // read and clear
 
   switch (fsm_update(s, pressed, millis())) {
-    case EVT_PRE_ALERT:     /* LED on / blink */
+    case EVT_PRE_ALERT: /* LED on / blink */
+      led_blue(); // prealert
+      Serial.println(
+          "[LED] Possible seizure detected -> BLUE"
+      );     
       break;
-    case EVT_CANCELLED:     /* LED off */
+    case EVT_CANCELLED:
+      led_off();
+      Serial.println(
+          "[LED] Alert cancelled -> OFF"
+      );
       break;
     case EVT_SEND_ALERT:
-      ble_send_alert(fsm_last_event_record());
-      break;
+    {
+        bool sent = ble_send_alert(fsm_last_event_record());
+        if (sent)
+        {
+            led_green();
+            Serial.println("[LED] BLE alert sent -> GREEN");
+        }
+        else
+        {
+            led_red();
+            Serial.println("[LED] BLE alert error -> RED");
+        }
+
+        break;
+    }
     case EVT_COOLDOWN_DONE: /* LED off */
+      led_off();
       break;
     case EVT_NONE:
       break;
