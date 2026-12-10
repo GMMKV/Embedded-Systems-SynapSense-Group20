@@ -17,6 +17,6 @@ struct EventRecord {
   float    confidence;
 };
 
-void        fsm_init();
+void        fsm_init(bool reset_reason);
 FSMEvent    fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t now_ms);
 EventRecord fsm_last_event_record();

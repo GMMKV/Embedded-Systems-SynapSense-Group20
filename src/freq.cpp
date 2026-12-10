@@ -48,8 +48,9 @@ Spectrum analyze_accel(const float ax[N], const float ay[N], const float az[N]) 
   float var = add_axis_power(ax) + add_axis_power(ay) + add_axis_power(az);
 
   Spectrum out = {0.0f, 0.0f};
-  // Flat window (only float rounding left after mean removal): no frequency.
-  if (var < 1e-8f) return out;
+  // the window is effectively flat if the variance is below the noise floor.
+  const float NOISE_FLOOR_G = 0.03f;
+  if (var < NOISE_FLOOR_G * NOISE_FLOOR_G) return out; 
 
   out.periodicity = peak_share();
 
@@ -57,6 +58,7 @@ Spectrum analyze_accel(const float ax[N], const float ay[N], const float az[N]) 
   for (int k = 0; k <= N / 2; k++) vReal[k] = sqrtf(power[k]);
   for (int k = N / 2 + 1; k < N; k++) vReal[k] = 0.0f;
   out.freq = FFT.majorPeak();
+  if (out.freq < 0.0f) out.freq = 0.0f;
   return out;
 }
 

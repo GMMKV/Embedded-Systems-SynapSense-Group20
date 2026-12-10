@@ -7,8 +7,8 @@ const int SCORE_PER_ACTIVE = -1;
 const int SCORE_PER_INVALID = 0;
 const int STIFF_BOOST = 8;
 const int STIFFS_NEEDED_FOR_BOOST = 8;
-const int CANCEL_WINDOW_SECONDS = 10;
-const int COOLDOWN_SECONDS = 30;
+const int CANCEL_WINDOWS = 10;
+const int COOLDOWN_WINDOWS = 50;
 
 enum State { MONITORING, CANDIDATE, PRE_ALERT, ALERT, COOLDOWN };
 static signed int score;
@@ -18,12 +18,17 @@ static int32_t cancel_timer;
 static State current_state;
 static EventRecord current_record;
 
-void fsm_init() {
+void fsm_init(bool reset_reason) {
     score = 0;
     stiff_count = 0;
-    cooldown_timer = COOLDOWN_SECONDS;
-    cancel_timer = CANCEL_WINDOW_SECONDS;
-    current_state = State::MONITORING;
+    cooldown_timer = COOLDOWN_WINDOWS;
+    cancel_timer = CANCEL_WINDOWS;
+    if(reset_reason) {
+        current_state = State::COOLDOWN;
+    }
+    else {
+        current_state = State::MONITORING;
+    }
 }
 
 EventRecord fsm_last_event_record() {
@@ -61,7 +66,7 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
                 score+=SCORE_PER_STILL;
             }
             if (score >= ALERT_THRESHOLD) {
-                cancel_timer = CANCEL_WINDOW_SECONDS;
+                cancel_timer = CANCEL_WINDOWS;
                 current_state = PRE_ALERT;
                 return EVT_PRE_ALERT;
             }
@@ -70,25 +75,27 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
             }
             break;
         case PRE_ALERT:
-            if (cancel_timer <= 0) {
+            if (button_pressed) {
+                cooldown_timer = COOLDOWN_WINDOWS;
+                current_state = COOLDOWN;
+                return EVT_CANCELLED;
+            }
+            else if (cancel_timer <= 0) {
                 current_state = ALERT;
                 current_record.confidence = score;
                 return EVT_SEND_ALERT;
             }
-            else if (button_pressed) {
-                cooldown_timer = COOLDOWN_SECONDS;
-                current_state = COOLDOWN;
-                return EVT_CANCELLED;
-            }
             cancel_timer-=1;
             break;
         case ALERT:
+            cooldown_timer = COOLDOWN_WINDOWS;
             current_state = COOLDOWN;
             break;
         case COOLDOWN:
-            cooldown_timer = COOLDOWN_SECONDS;
+            // Serial.println(cooldown_timer);
             if (cooldown_timer <= 0) {
                 current_state = MONITORING;
+                return EVT_COOLDOWN_DONE;
             }
             cooldown_timer-=1;
             score = 0;

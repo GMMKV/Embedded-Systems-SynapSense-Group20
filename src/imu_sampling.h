@@ -7,5 +7,5 @@ extern int16_t buf[N][6]; // gx, gy, gz, ax, ay, az (FIFO order)
 
 void imu_init();          // configure IMU + FIFO; blinks red LED forever on failure
 bool imu_window_ready();  // true when the FIFO holds a full window
-void fillBuffer();        // FIFO -> buf
+bool fillBuffer();        // FIFO -> buf; false if the window's columns slipped (discard it)
 void readBuffer();        // print buf: gyro in dps, accel in g
