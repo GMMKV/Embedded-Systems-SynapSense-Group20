@@ -1,7 +1,8 @@
 #pragma once
 #include "feature_types.h"   // N, FS
 
-// Accel DSP on one window, axes in g. Each axis has its own mean (gravity) removed first.
+// Frequency analysis on one window of 3-axis data (accel in g or gyro in dps).
+// Each axis has its own mean (gravity / gyro bias) removed first.
 
 struct Spectrum {
   float freq;          // Hz : dominant frequency (majorPeak), 0 for a flat window
@@ -9,8 +10,9 @@ struct Spectrum {
 };
 
 // Per-axis FFT, power spectra summed across axes, so the result doesn't depend on
-// board orientation.
-Spectrum analyze_accel(const float ax[N], const float ay[N], const float az[N]);
+// board orientation. noise_floor is in the input's units (g or dps): if the
+// signal's standard deviation is below it, the window counts as flat (freq 0).
+Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], float noise_floor);
 
 // RMS of the gravity-removed acceleration vector (g).
 float dynamic_acc_rms(const float ax[N], const float ay[N], const float az[N]);

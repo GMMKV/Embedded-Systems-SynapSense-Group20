@@ -43,14 +43,13 @@ static float peak_share() {
   return inPeak / total;
 }
 
-Spectrum analyze_accel(const float ax[N], const float ay[N], const float az[N]) {
+Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], float noise_floor) {
   for (int k = 0; k <= N / 2; k++) power[k] = 0.0f;
-  float var = add_axis_power(ax) + add_axis_power(ay) + add_axis_power(az);
+  float var = add_axis_power(x) + add_axis_power(y) + add_axis_power(z);
 
   Spectrum out = {0.0f, 0.0f};
   // the window is effectively flat if the variance is below the noise floor.
-  const float NOISE_FLOOR_G = 0.03f;
-  if (var < NOISE_FLOOR_G * NOISE_FLOOR_G) return out; 
+  if (var < noise_floor * noise_floor) return out;
 
   out.periodicity = peak_share();
 

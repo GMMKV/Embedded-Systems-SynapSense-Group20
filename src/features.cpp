@@ -1,7 +1,22 @@
 #include "features.h"
 #include "freq.h"
 
+// Where Freq and Periodicity come from:
+//   1 = gyroscope (rotation rate). Default since the metronome test: jerky
+//       movement made the accelerometer report 2x the real rate (e.g. 6 Hz for
+//       3 Hz) and split Per below 0.6, because acceleration exaggerates the
+//       sharp stop/reverse at each end of a stroke.
+//   0 = accelerometer (the original behaviour). Set to 0 to go back.
+// Accel RMS and Gyro RMS are computed the same way either way.
+#ifndef FREQ_FROM_GYRO
+#define FREQ_FROM_GYRO 1
+#endif
+
+const float ACC_NOISE_FLOOR_G    = 0.03f;  // below = flat window (accel source)
+const float GYRO_NOISE_FLOOR_DPS = 3.0f;   // below = flat window (gyro source); still ~2 dps
+
 static float ax[N], ay[N], az[N];   // accel per axis, in g
+static float gx[N], gy[N], gz[N];   // gyro per axis, in dps
 
 // Convert raw accel counts to g, one array per axis
 static void computeAccAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
@@ -17,15 +32,19 @@ static float featAccRms() {
   return dynamic_acc_rms(ax, ay, az);
 }
 
-// 2. Gyro RMS (dps)
-static float featGyroRms(const int16_t buf[N][6], LSM6DS3 &imu) {
-  float s = 0;
+// Convert raw gyro counts to dps, one array per axis
+static void computeGyroAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
   for (int i = 0; i < N; i++) {
-    float gx = imu.calcGyro(buf[i][0]);
-    float gy = imu.calcGyro(buf[i][1]);
-    float gz = imu.calcGyro(buf[i][2]);
-    s += gx*gx + gy*gy + gz*gz;
+    gx[i] = imu.calcGyro(buf[i][0]);
+    gy[i] = imu.calcGyro(buf[i][1]);
+    gz[i] = imu.calcGyro(buf[i][2]);
   }
+}
+
+// 2. Gyro RMS (dps)
+static float featGyroRms() {
+  float s = 0;
+  for (int i = 0; i < N; i++) s += gx[i]*gx[i] + gy[i]*gy[i] + gz[i]*gz[i];
   return sqrtf(s / N);
 }
 
@@ -41,11 +60,17 @@ static int featSat(const int16_t buf[N][6]) {
 
 Features computeAll(const int16_t buf[N][6], LSM6DS3 &imu) {
   computeAccAxes(buf, imu);
+  computeGyroAxes(buf, imu);
   Features f;
   f.accRms  = featAccRms();
-  f.gyroRms = featGyroRms(buf, imu);
+  f.gyroRms = featGyroRms();
   f.sat     = featSat(buf);
-  Spectrum sp   = analyze_accel(ax, ay, az);   // 4. dominant frequency + periodicity
+  // 4. dominant frequency + periodicity
+#if FREQ_FROM_GYRO
+  Spectrum sp   = analyze_spectrum(gx, gy, gz, GYRO_NOISE_FLOOR_DPS);
+#else
+  Spectrum sp   = analyze_spectrum(ax, ay, az, ACC_NOISE_FLOOR_G);
+#endif
   f.freq        = sp.freq;
   f.periodicity = sp.periodicity;
   return f;
