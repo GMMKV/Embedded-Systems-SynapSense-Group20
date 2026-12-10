@@ -88,7 +88,7 @@ void loop() {
   }
   printWindow(f, s.label);
 
-  bool pressed = button_flag;
+  // bool pressed = button_flag;
   button_flag = false;
 
   switch (fsm_update(s, false, millis())) {

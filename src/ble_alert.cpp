@@ -102,7 +102,7 @@ bool ble_send_alert(const EventRecord& r)
     uint32_t minutes = total_seconds / 60UL;
     uint32_t seconds = total_seconds % 60UL;
 
-    char payload[24];
+    char payload[32];
 
     snprintf(
         payload,
