@@ -15,7 +15,7 @@ volatile bool button_flag = false;
 // void onButton() { button_flag = true; }          // ISR: set flag only
 
 // Printable label names, in the same order as enum Label (window_summary.h)
-static const char* const LABEL_NAMES[] = { "STILL", "STIFF", "ACTIVE", "RHYTHMIC", "INVALID" };
+static const char* const LABEL_NAMES[] = { "STILL", "STIFF", "ACTIVE", "RHYTHMIC", "INVALID", "RHYTHMIC_SLOW" };
 
 // One debug line per window
 static void printWindow(const Features& f, Label label) {
@@ -57,7 +57,9 @@ static void led_red()
 void setup() {
   Serial.begin(115200);
   unsigned long start = millis();
-  while (!Serial && millis() - start < 2000);
+  while (!Serial && millis() - start < 2000) {
+    // wait up to 2 s for the serial monitor
+  }
 
   imu_init();
   ble_init();          
@@ -70,13 +72,17 @@ void setup() {
   // Need to know if user hit reset button.
   uint32_t reason = readResetReason();
   bool user_cancelled = reason & POWER_RESETREAS_RESETPIN_Msk; // true if user pressed reset button
-  if (user_cancelled) Serial.println("[BOOT] Reset button pressed -> alert cancelled, cooling down");
+  if (user_cancelled) {
+    Serial.println("[BOOT] Reset button pressed -> alert cancelled, cooling down");
+  }
 
   fsm_init(user_cancelled); //If the user did hit the reset button, immediately go into COOLDOWN phase.
 }
 
 void loop() {
-  if (!imu_window_ready()) return;                  // wait for watermark
+  if (!imu_window_ready()) {                        // wait for watermark
+    return;
+  }
   bool aligned = fillBuffer();
 
   Features f = computeAll(buf, imu);

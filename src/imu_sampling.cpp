@@ -5,10 +5,8 @@
 LSM6DS3 imu(I2C_MODE, 0x6A);
 int16_t buf[N][6];
 
-// 1 = read the FIFO in bursts (fast, fewer slips); 0 = library's word-by-word fifoRead()
-#ifndef FIFO_BURST_READ
-#define FIFO_BURST_READ 1
-#endif
+// true = read the FIFO in bursts (fast, fewer slips); false = library's word-by-word fifoRead()
+const bool FIFO_BURST_READ = true;
 
 void imu_init() {
   imu.settings.gyroSampleRate  = FS;
@@ -24,7 +22,10 @@ void imu_init() {
   if (imu.begin() != 0) {
     Serial.println("IMU error");
     pinMode(LED_RED, OUTPUT);
-    while (1) { digitalWrite(LED_RED, !digitalRead(LED_RED)); delay(100); }
+    while (1) {
+      digitalWrite(LED_RED, !digitalRead(LED_RED));
+      delay(100);
+    }
   }
   Wire.setClock(400000);                             // fast-mode I2C: shorter reads
 
@@ -50,17 +51,26 @@ static uint16_t fifo_pattern() {
 }
 
 bool fillBuffer() {
-  if (imu.fifoGetStatus() & 0x4000) Serial.println("[IMU] FIFO overrun");
+  if (imu.fifoGetStatus() & 0x4000) {
+    Serial.println("[IMU] FIFO overrun");
+  }
 
   // Re-align: drop words until the next read is gx, so columns can't shift
   uint16_t p = fifo_pattern();
   if (p != 0) {
-    Serial.print("[IMU] FIFO misaligned by "); Serial.print(p); Serial.println(" words, realigning");
-    for (int k = p; k < 6; k++) imu.fifoRead();
+    Serial.print("[IMU] FIFO misaligned by ");
+    Serial.print(p);
+    Serial.println(" words, realigning");
+    for (int k = p; k < 6; k++) {
+      imu.fifoRead();
+    }
   }
-  while (fifo_words() < N * 6) { }   // at most a few ms after dropping <6 words
 
-  #if FIFO_BURST_READ
+  // Wait for a full window (at most a few ms after dropping < 6 words)
+  while (fifo_words() < N * 6) {
+  }
+
+  if (FIFO_BURST_READ) {
     // Burst-read whole samples (12 bytes each). The sensor rolls the address back
     // from FIFO_DATA_OUT_H to _L, so one transaction returns consecutive words.
     // Wire's receive buffer is 64 bytes -> at most 5 samples per transaction.
@@ -69,16 +79,21 @@ bool fillBuffer() {
     for (int i = 0; i < N; i += SAMPLES_PER_READ) {
       int n = min(SAMPLES_PER_READ, N - i);
       imu.readRegisterRegion(raw, LSM6DS3_ACC_GYRO_FIFO_DATA_OUT_L, n * 12);
-      for (int s = 0; s < n; s++)
+      for (int s = 0; s < n; s++) {
         for (int j = 0; j < 6; j++) {
           const uint8_t* w = &raw[(s * 6 + j) * 2];
           buf[i + s][j] = (int16_t)((uint16_t)w[0] | ((uint16_t)w[1] << 8));
         }
+      }
     }
-  #else
-    for (int i = 0; i < N; i++)
-      for (int j = 0; j < 6; j++) buf[i][j] = imu.fifoRead();
-  #endif
+  }
+  else {
+    for (int i = 0; i < N; i++) {
+      for (int j = 0; j < 6; j++) {
+        buf[i][j] = imu.fifoRead();
+      }
+    }
+  }
 
   // After a whole number of 6-word samples the next word must be gx again.
   // If not, a word slipped mid-window and some columns are shifted: discard it.
@@ -87,8 +102,14 @@ bool fillBuffer() {
 
 void readBuffer() {
   for (int i = 0; i < N; i++) {
-    for (int j = 0; j < 3; j++) { Serial.print(imu.calcGyro(buf[i][j]), 2);  Serial.print(' '); }
-    for (int j = 3; j < 6; j++) { Serial.print(imu.calcAccel(buf[i][j]), 3); Serial.print(' '); }
+    for (int j = 0; j < 3; j++) {
+      Serial.print(imu.calcGyro(buf[i][j]), 2);
+      Serial.print(' ');
+    }
+    for (int j = 3; j < 6; j++) {
+      Serial.print(imu.calcAccel(buf[i][j]), 3);
+      Serial.print(' ');
+    }
     Serial.println();
   }
 }
