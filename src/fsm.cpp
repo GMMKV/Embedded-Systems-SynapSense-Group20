@@ -1,4 +1,6 @@
 #include "fsm.h"
+
+//All our constants for what each label is worth, timer counts, boosts, etc.
 const int ALERT_THRESHOLD = 30;
 const int MAX_SCORE = 40;
 const int SCORE_PER_RHYTHMIC = 2;
@@ -9,30 +11,35 @@ const int STIFF_BOOST = 8;
 const int STIFFS_NEEDED_FOR_BOOST = 8;
 const int CANCEL_WINDOWS = 10;
 const int COOLDOWN_WINDOWS = 50;
-
-// Slowdown tracking:
-//   true  = (a) follow: during an episode, a RHYTHMIC_SLOW window (0.5-1.8 Hz) counts
-//           like RHYTHMIC if the rhythm slowed down gradually (>= FOLLOW_RATIO of the
-//           last counted frequency), so a seizure that slows isn't lost;
-//           (b) boost: if the median frequency of the last TREND_WINDOWS rhythmic
-//           windows drops to <= SLOWDOWN_RATIO of the first TREND_WINDOWS, add
-//           SLOWDOWN_BONUS to the score once. Clonic seizures slow from ~2-4 Hz to
-//           ~0.5-1.5 Hz; brushing teeth / waving stay steady.
-//   false = off: RHYTHMIC_SLOW is treated as ACTIVE everywhere (earlier behaviour).
-const bool  SLOWDOWN_TRACKING = true;
 const float FOLLOW_RATIO   = 0.7f;  // a slow window may be at most 30% slower than the last counted one
 const float SLOWDOWN_RATIO = 0.6f;  // slowdown = recent median <= 60% of early median
-const int   SLOWDOWN_BONUS = 10;    // added once per episode
-const int   TREND_WINDOWS  = 5;     // windows in each median
+const int SLOWDOWN_BONUS = 10;    // added once per episode
+const int TREND_WINDOWS  = 5;     // windows in each median
+//For a generalized tonic-clonic seizure, the clonic phase has rhythmic movement that slows 
+//down over time. We wanna detect that slowdown so that we don't confuse a movement
+//indicative of a seizure with movement that isn't indicative of a seizure,
+//like washing your hands or brushing your teeth. We do this by keeping track 
+//of the frequency of the first few rhythmic windows and the last few rhythmic windows, 
+//and if the median frequency of the last few is significantly lower than the median frequency of the first few, 
+//we say that a slowdown has occurred.
 
-// Require slowdown:
-//   true  = PRE_ALERT needs score >= ALERT_THRESHOLD AND a detected slowdown.
-//           Generalized tonic-clonic seizures slow down during the clonic phase;
-//           steady rhythms (waving, brushing teeth) never trigger.
-//           Note: a seizure that does NOT slow down is never reported.
-//   false = score >= ALERT_THRESHOLD alone is enough (slowdown only adds the bonus).
-//   Needs SLOWDOWN_TRACKING = true (otherwise slowdowns are never detected).
-const bool  REQUIRE_SLOWDOWN = true;
+
+// Slowdown tracking:
+//follow: during an episode, a RHYTHMIC_SLOW window (0.5-2.0 Hz) counts
+//like RHYTHMIC if the rhythm slowed down gradually (>= FOLLOW_RATIO of the
+//last counted frequency), so a seizure that slows isn't lost. Outside an
+//episode (or after a sudden drop) it counts as ACTIVE, so walking is ignored.
+//boost: if the median frequency of the last TREND_WINDOWS rhythmic
+//windows drops to <= SLOWDOWN_RATIO of the first TREND_WINDOWS, add
+//SLOWDOWN_BONUS to the score once. Clonic seizures slow from ~2-4 Hz to
+//~0.5-1.5 Hz; brushing teeth / waving stay steady.
+
+
+// Slowdown is required (always):
+//   PRE_ALERT needs score >= ALERT_THRESHOLD AND a detected slowdown.
+//   Generalized tonic-clonic seizures slow down during the clonic phase;
+//   steady rhythms (waving, brushing teeth) never trigger.
+//   Note: a seizure that does NOT slow down is never reported.
 
 enum State { MONITORING, CANDIDATE, PRE_ALERT, ALERT, COOLDOWN };
 static signed int score;
@@ -134,15 +141,9 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
     // A slow rhythm only counts while following an episode that slowed gradually
     Label label = summary.label;
     if (label == RHYTHMIC_SLOW) {
-        if (SLOWDOWN_TRACKING) {
-            bool following = current_state == CANDIDATE &&
-                             summary.domFreqHz >= FOLLOW_RATIO * follow_freq;
-            if (following) {
-                label = RHYTHMIC;
-            }
-            else {
-                label = ACTIVE;
-            }
+        bool following = current_state == CANDIDATE && summary.domFreqHz >= FOLLOW_RATIO * follow_freq;
+        if (following) {
+            label = RHYTHMIC;
         }
         else {
             label = ACTIVE;
@@ -174,11 +175,9 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
         case CANDIDATE:
             if (label == RHYTHMIC) {
                 score += SCORE_PER_RHYTHMIC;
-                if (SLOWDOWN_TRACKING) {
-                    episode_add(summary.domFreqHz);
-                    if (slowdown_detected()) {
-                        score += SLOWDOWN_BONUS;
-                    }
+                episode_add(summary.domFreqHz);
+                if (slowdown_detected()) {
+                    score += SLOWDOWN_BONUS;
                 }
             }
             else if (label == ACTIVE) {
@@ -194,15 +193,7 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
                 score = MAX_SCORE;
             }
 
-            bool slowdown_ok;
-            if (REQUIRE_SLOWDOWN) {
-                slowdown_ok = slowdown_seen;
-            }
-            else {
-                slowdown_ok = true;
-            }
-
-            if (score >= ALERT_THRESHOLD && slowdown_ok) {
+            if (score >= ALERT_THRESHOLD && slowdown_seen) {
                 cancel_timer = CANCEL_WINDOWS;
                 current_state = PRE_ALERT;
                 return EVT_PRE_ALERT;

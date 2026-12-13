@@ -5,8 +5,8 @@ const float STILL_ACC_MAX  = 0.1f;  // g     : below = not moving
 const float STILL_GYRO_MAX = 5.0f;   // dps   : below = not rotating
 const float ACTIVITY_ACC   = 0.05f;  // g     : above = real movement
 const float GYRO_HIGH      = 15.0f;  // dps   : above = confirms shaking
-const float BAND_LO_HZ     = 1.8f;   // Hz    : rhythmic band (inclusive)
-const float BAND_HI_HZ     = 6.5f;
+const float BAND_LO_HZ     = 2.0f;   // Hz    : rhythmic band (inclusive)
+const float BAND_HI_HZ     = 5.5f;
 const float SLOW_LO_HZ     = 0.5f;   // Hz    : slowed clonic rhythm goes down to ~0.5 Hz
 const float PERIODICITY_MIN = 0.6f;  // 0-1 : at least = one clear rhythm (inclusive)
 

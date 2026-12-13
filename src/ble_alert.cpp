@@ -102,12 +102,12 @@ bool ble_send_alert(const EventRecord& r)
     uint32_t minutes = total_seconds / 60UL;
     uint32_t seconds = total_seconds % 60UL;
 
-    char payload[32];
+    char payload[24];
 
     snprintf(
         payload,
         sizeof(payload),
-        "Seizure detected at %02lu:%02lu",
+        "Seizure t=%02lu:%02lu",
         (unsigned long) minutes,
         (unsigned long) seconds
     );
