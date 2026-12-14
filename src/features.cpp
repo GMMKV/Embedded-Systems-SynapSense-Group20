@@ -1,22 +1,22 @@
 #include "features.h"
 #include "freq.h"
 
-// Where Freq and Periodicity come from:
-//   true  = gyroscope (rotation rate). Default since the metronome test: jerky
-//           movement made the accelerometer report 2x the real rate (e.g. 6 Hz for
-//           3 Hz) and split Per below 0.6, because acceleration exaggerates the
-//           sharp stop/reverse at each end of a stroke.
-//   false = accelerometer (the original behaviour). Set to false to go back.
-// Accel RMS and Gyro RMS are computed the same way either way.
+//Where Frequency and Periodicity come from:
+//true = gyroscope (rotation rate).
+//movement made the accelerometer report 2x the real rate (e.g. 6 Hz for
+//3 Hz) and split Periodicity below 0.6, because acceleration exaggerates the
+//sharp stop/reverse at each end of a stroke.
+//false = accelerometer (the original behaviour). Set to false to go back.
+//Accel RMS and Gyro RMS are computed the same way either way.
 const bool FREQ_FROM_GYRO = true;
 
-const float ACC_NOISE_FLOOR_G    = 0.03f;  // below = flat window (accel source)
-const float GYRO_NOISE_FLOOR_DPS = 3.0f;   // below = flat window (gyro source); still ~2 dps
+const float ACC_NOISE_FLOOR_G = 0.03f; //below = flat window (accel source)
+const float GYRO_NOISE_FLOOR_DPS = 3.0f; //below = flat window (gyro source); still ~2 dps
 
-static float ax[N], ay[N], az[N];   // accel per axis, in g
-static float gx[N], gy[N], gz[N];   // gyro per axis, in dps
+static float ax[N], ay[N], az[N]; //accel per axis, in g
+static float gx[N], gy[N], gz[N]; //gyro per axis, in dps
 
-// Convert raw accel counts to g, one array per axis
+//Convert raw accel counts to g, one array per axis
 static void computeAccAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
   for (int i = 0; i < N; i++) {
     ax[i] = imu.calcAccel(buf[i][3]);
@@ -25,12 +25,12 @@ static void computeAccAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
   }
 }
 
-// 1. Accel RMS of the gravity-removed vector (each axis's mean removed)
+//1. Accel RMS of the gravity-removed vector (each axis's mean removed)
 static float featAccRms() {
   return dynamic_acc_rms(ax, ay, az);
 }
 
-// Convert raw gyro counts to dps, one array per axis
+//Convert raw gyro counts to dps, one array per axis
 static void computeGyroAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
   for (int i = 0; i < N; i++) {
     gx[i] = imu.calcGyro(buf[i][0]);
@@ -39,7 +39,7 @@ static void computeGyroAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
   }
 }
 
-// 2. Gyro RMS (dps)
+//2. Gyro RMS (dps)
 static float featGyroRms() {
   float s = 0;
   for (int i = 0; i < N; i++) {
@@ -48,7 +48,7 @@ static float featGyroRms() {
   return sqrtf(s / N);
 }
 
-// 3. Saturated sample count (raw values near ±full scale)
+//3. Saturated sample count (raw values near ±full scale)
 static int featSat(const int16_t buf[N][6]) {
   const int16_t SAT_LIMIT = 32760;
   int n = 0;
@@ -66,11 +66,11 @@ Features computeAll(const int16_t buf[N][6], LSM6DS3 &imu) {
   computeAccAxes(buf, imu);
   computeGyroAxes(buf, imu);
   Features f;
-  f.accRms  = featAccRms();
+  f.accRms = featAccRms();
   f.gyroRms = featGyroRms();
-  f.sat     = featSat(buf);
+  f.sat = featSat(buf);
 
-  // 4. dominant frequency + periodicity
+  //4. dominant frequency + periodicity
   Spectrum sp;
   if (FREQ_FROM_GYRO) {
     sp = analyze_spectrum(gx, gy, gz, GYRO_NOISE_FLOOR_DPS);
@@ -78,17 +78,18 @@ Features computeAll(const int16_t buf[N][6], LSM6DS3 &imu) {
   else {
     sp = analyze_spectrum(ax, ay, az, ACC_NOISE_FLOOR_G);
   }
-  f.freq        = sp.freq;
+  f.freq = sp.freq;
   f.periodicity = sp.periodicity;
+  f.tremorRms = sp.tremorRms;
   return f;
 }
 
 WindowSummary compute_window_summary(const Features& f) {
   WindowSummary s;
-  s.label       = ACTIVE;        // overwritten by label_window()
-  s.domFreqHz   = f.freq;
-  s.energy      = f.accRms;
+  s.label = ACTIVE; //overwritten by label_window()
+  s.domFreqHz = f.freq;
+  s.energy = f.accRms;
   s.periodicity = f.periodicity;
-  s.fault       = f.sat > 0;
+  s.fault = f.sat > 0;
   return s;
 }

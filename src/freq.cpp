@@ -3,21 +3,26 @@
 
 static float vReal[N];
 static float vImag[N];
-static float power[N / 2 + 1];   // summed |X[k]|^2 across axes, bins 0..N/2
+static float power[N / 2 + 1];//summed |X[k]|^2 across axes, bins 0..N/2
 static ArduinoFFT<float> FFT(vReal, vImag, N, (float)FS);
 
-// Harmonic check:
-//   true  = if there is also a strong peak at HALF the strongest frequency, the
-//           strongest peak is a 2x harmonic (echo) of it: report the lower frequency.
-//           Either way, periodicity counts the rhythm's energy at 1x, 2x and 3x.
-//           Added after the metronome test: a fast-out / slow-back stroke at 3 Hz
-//           read as ~5.9 Hz with Per ~0.5 because its energy was split between
-//           3 Hz and 6 Hz.
-//   false = off (report the strongest peak only, the earlier behaviour).
-const bool  HARMONIC_CHECK = true;
-const float HARMONIC_RATIO = 0.3f;   // half-freq peak needs >= 30% of the main peak's power
-const int   HARMONIC_COUNT = 3;      // periodicity counts the rhythm at 1x, 2x and 3x
-const float HARMONIC_GATE  = 0.1f;   // a 2x/3x peak counts if >= 10% of the rhythm's power
+//Harmonic check:
+//true = if there is also a strong peak at HALF the strongest frequency, the
+//strongest peak is a 2x harmonic (echo) of it: report the lower frequency.
+//Either way, periodicity counts the rhythm's energy at 1x, 2x and 3x.
+//Added after the metronome test: a fast-out / slow-back stroke at 3 Hz
+//read as ~5.9 Hz with Per ~0.5 because its energy was split between
+//3 Hz and 6 Hz.
+//false = off (report the strongest peak only, the earlier behaviour).
+const bool HARMONIC_CHECK = true;
+const float HARMONIC_RATIO = 0.3f;//half-freq peak needs >= 30% of the main peak's power
+const int HARMONIC_COUNT = 3;//periodicity counts the rhythm at 1x, 2x and 3x
+const float HARMONIC_GATE = 0.1f;//a 2x/3x peak counts if >= 10% of the rhythm's power
+
+//Tremor: tensed muscles (e.g. the stiff tonic phase before clonic jerking) shake
+//with a small, fast vibration of roughly 8-12 Hz. tremorRms measures how much of
+//the movement is faster than TREMOR_LO_HZ, i.e. well above the 2-5.5 Hz seizure band.
+const float TREMOR_LO_HZ = 6.0f;
 
 static float mean_of(const float a[N]) {
   float m = 0;
@@ -27,7 +32,7 @@ static float mean_of(const float a[N]) {
   return m / N;
 }
 
-// FFT one mean-removed axis, add its power spectrum; returns the axis variance.
+//FFT one mean-removed axis, add its power spectrum; returns the axis variance.
 static float add_axis_power(const float a[N]) {
   float m = mean_of(a);
   float var = 0;
@@ -45,7 +50,7 @@ static float add_axis_power(const float a[N]) {
   return var / N;
 }
 
-// Strongest non-DC bin in lo..hi (clamped to 1..N/2); -1 if the range is empty
+//Strongest non-DC bin in lo..hi (clamped to 1..N/2); -1 if the range is empty
 static int strongest_bin(int lo, int hi) {
   if (lo < 1) {
     lo = 1;
@@ -62,7 +67,7 @@ static int strongest_bin(int lo, int hi) {
   return best;
 }
 
-// Power in bins k-1..k+1, skipping bins already counted (so overlaps aren't doubled)
+//Power in bins k-1..k+1, skipping bins already counted (so overlaps aren't doubled)
 static float band_power(int k, bool used[]) {
   float s = 0.0f;
   for (int j = k - 1; j <= k + 1; j++) {
@@ -74,19 +79,41 @@ static float band_power(int k, bool used[]) {
   return s;
 }
 
+//RMS of the signal's content at or above lo_hz, from power[] (all 3 axes summed).
+//Converts FFT power back to the input's units: undoes the Hamming window's
+//energy loss and counts each bin twice (positive and negative frequency).
+static float rms_above(float lo_hz) {
+  float window_energy = 0.0f;//sum of w[i]^2 for the Hamming window
+  for (int i = 0; i < N; i++) {
+    float w = 0.54f - 0.46f * cosf(2.0f * (float)PI * i / (N - 1));
+    window_energy += w * w;
+  }
+
+  int lo = (int)ceilf(lo_hz * N / FS);//first bin at or above lo_hz
+  if (lo < 1) {
+    lo = 1;
+  }
+  float s = 0.0f;
+  for (int k = lo; k <= N / 2; k++) {
+    s += power[k];
+  }
+  return sqrtf(2.0f * s / (N * window_energy));
+}
+
 Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], float noise_floor) {
   for (int k = 0; k <= N / 2; k++) {
     power[k] = 0.0f;
   }
   float var = add_axis_power(x) + add_axis_power(y) + add_axis_power(z);
 
-  Spectrum out = {0.0f, 0.0f};
-  // the window is effectively flat if the variance is below the noise floor.
+  Spectrum out = {0.0f, 0.0f, 0.0f};
+  out.tremorRms = rms_above(TREMOR_LO_HZ);
+  //the window is effectively flat if the variance is below the noise floor.
   if (var < noise_floor * noise_floor) {
     return out;
   }
 
-  float total = 0.0f;                       // all power except DC (bin 0)
+  float total = 0.0f;//all power except DC (bin 0)
   for (int k = 1; k <= N / 2; k++) {
     total += power[k];
   }
@@ -96,21 +123,21 @@ Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], 
 
   int peak = strongest_bin(1, N / 2);
   bool used[N / 2 + 1] = {false};
-  float inPeak = band_power(peak, used);    // strongest bin and its two neighbours
+  float inPeak = band_power(peak, used);//strongest bin and its two neighbours
 
-  // Put the combined magnitude spectrum back in vReal for majorPeak()
+  //Put the combined magnitude spectrum back in vReal for majorPeak()
   for (int k = 0; k <= N / 2; k++) {
     vReal[k] = sqrtf(power[k]);
   }
   for (int k = N / 2 + 1; k < N; k++) {
     vReal[k] = 0.0f;
   }
-  float freq = FFT.majorPeak();             // interpolated frequency of the strongest peak
+  float freq = FFT.majorPeak();//interpolated frequency of the strongest peak
 
   if (HARMONIC_CHECK) {
-    // 1) Is the strongest peak really a 2x echo? Look for a peak at half its bin:
-    //    candidates h with 2h within one bin of the peak, not the peak's own neighbours.
-    int fund = peak;                        // bin of the real rhythm (fundamental)
+    //1) Is the strongest peak really a 2x echo? Look for a peak at half its bin:
+    //candidates h with 2h within one bin of the peak, not the peak's own neighbours.
+    int fund = peak;//bin of the real rhythm (fundamental)
     int lo = peak / 2;
     int hi = (peak + 1) / 2;
     if (hi > peak - 2) {
@@ -119,12 +146,12 @@ Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], 
     int half = strongest_bin(lo, hi);
     if (half >= 1 && power[half] >= HARMONIC_RATIO * power[peak]) {
       fund = half;
-      freq /= 2.0f;                         // the real rhythm is the lower one
+      freq /= 2.0f;//the real rhythm is the lower one
     }
 
-    // 2) A sharp or lopsided stroke spreads its energy over 1x, 2x and 3x the
-    //    rhythm. All of it belongs to the same rhythm, so count it in periodicity.
-    //    A harmonic only counts if there is a real peak there.
+    //2) A sharp or lopsided stroke spreads its energy over 1x, 2x and 3x the
+    //rhythm. All of it belongs to the same rhythm, so count it in periodicity.
+    //A harmonic only counts if there is a real peak there.
     inPeak += band_power(fund, used);
     for (int m = 2; m <= HARMONIC_COUNT; m++) {
       int h = strongest_bin(fund * m - 1, fund * m + 1);
@@ -132,7 +159,7 @@ Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], 
         inPeak += band_power(h, used);
       }
     }
-    inPeak += band_power(peak, used);       // no-op unless the 2x bin was off by one
+    inPeak += band_power(peak, used);//no-op unless the 2x bin was off by one
   }
 
   out.periodicity = inPeak / total;

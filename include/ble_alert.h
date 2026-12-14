@@ -1,5 +1,4 @@
 #pragma once
-
 #include "fsm.h"
 
 void ble_init();
