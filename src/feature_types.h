@@ -1,8 +1,8 @@
 #pragma once
 //Plain types shared by firmware and host-side tests (no Arduino includes).
 
-const int FS = 52; //sample rate, Hz
-const int N = 64; //samples per window (~1.23 s); power of 2 for the FFT
+#define SAMPLE_RATE_HZ 52 //sample rate, Hz
+#define WINDOW_N 64 //samples per window (~1.23 s); power of 2 for the FFT
 
 struct Features {
   float accRms; //g: RMS of gravity-removed acceleration

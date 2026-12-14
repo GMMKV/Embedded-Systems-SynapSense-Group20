@@ -1,65 +1,39 @@
 #include "fsm.h"
 
 //All our constants for what each label is worth, timer counts, boosts, etc.
-const int ALERT_THRESHOLD = 30;
-const int MAX_SCORE = 40;
-const int SCORE_PER_RHYTHMIC = 2;
-const int SCORE_PER_STILL = -3;
-const int SCORE_PER_ACTIVE = -1;
-const int SCORE_PER_INVALID = 0;
-const int STIFF_BOOST = 8;
-const int STIFFS_NEEDED_FOR_BOOST = 8; //About 10s of tonic stiff windows right before the shaking
-const int STIFF_COUNT_MAX = 12; //the count stops here, so it fades within ~12 windows
-const int CANCEL_WINDOWS = 10;
-const int COOLDOWN_WINDOWS = 50;
-const float FOLLOW_RATIO = 0.7f; //a slow window may be at most 30% slower than the last counted one
-const float SLOWDOWN_RATIO = 0.6f; //slowdown = recent median <= 60% of early median
-const int SLOWDOWN_BONUS = 10; //added once per episode
-const int TREND_WINDOWS = 5; //windows in each median
+#define ALERT_THRESHOLD 30
+#define MAX_SCORE 40
+#define SCORE_PER_RHYTHMIC 2
+#define SCORE_PER_STILL (-3)
+#define SCORE_PER_ACTIVE (-1)
+#define SCORE_PER_INVALID 0
+#define STIFF_BOOST 8
+#define STIFFS_NEEDED_FOR_BOOST 8 //About 10s of tonic stiff windows right before the shaking
+#define STIFF_COUNT_MAX 12 //the count stops here, so it fades within ~12 windows
+#define CANCEL_WINDOWS 10
+#define COOLDOWN_WINDOWS 50
+#define FOLLOW_RATIO 0.7f //a slow window may be at most 30% slower than the last counted one
+#define SLOWDOWN_RATIO 0.6f //slowdown = recent median <= 60% of early median
+#define SLOWDOWN_BONUS 10 //added once per episode
+#define TREND_WINDOWS 5 //windows in each median
 
-//Confidence (0-100%) sent with the alert. It is made of four parts, each 0-100%,
-//added together with these weights (they add up to 1):
-const float WEIGHT_RHYTHM_SHARE = 0.30f; //how much of the episode was rhythmic shaking
-const float WEIGHT_CLARITY = 0.25f; //how clean the rhythm was (average Per)
-const float WEIGHT_SLOWDOWN = 0.30f; //how much the rhythm slowed down
-const float WEIGHT_STIFF = 0.15f; //a stiff (tonic) phase came right before the shaking
-const float CLARITY_MIN_PER = 0.6f; //Per at the RHYTHMIC limit (PERIODICITY_MIN in labeler.cpp) = 0% clarity; Per 1.0 = 100%
-const float FULL_SLOWDOWN_DROP = 0.6f; //a 60% drop in frequency (e.g. 4 Hz -> 1.6 Hz) = 100% slowdown
+//Confidence weights (add up to 1), see README.md
+#define WEIGHT_RHYTHM_SHARE 0.30f //how much of the episode was rhythmic shaking
+#define WEIGHT_CLARITY 0.25f //how clean the rhythm was (average Per)
+#define WEIGHT_SLOWDOWN 0.30f //how much the rhythm slowed down
+#define WEIGHT_STIFF 0.15f //a stiff (tonic) phase came right before the shaking
+#define CLARITY_MIN_PER 0.6f //Per 0.6 = 0% clarity, Per 1.0 = 100%
+#define FULL_SLOWDOWN_DROP 0.6f //a 60% drop in frequency = 100% slowdown
 
-//For a generalized tonic-clonic seizure, movement is characterized by the body stiffening (tonic phase) 
-//and then shaking (clonic phase). The tonic phase is short and the clonic phase is longer. 
-//The FSM detects the tonic phase by looking for a small amount of fast shaking (tremors) 
-//while the arm is otherwise still. The clonic phase has rhythmic movement that slows
-//down over time. We want to detect that slowdown so that we don't confuse a movement
-//indicative of a seizure with movement that isn't indicative of a seizure,
-//like washing your hands or brushing your teeth. We do this by keeping track
-//of the frequency of the first few rhythmic windows and the last few rhythmic windows,
-//and if the median frequency of the last few is significantly lower than the median frequency of the first few,
-//we can say that a slowdown has occurred.
-
-//For slowdown tracking, during an episode, a RHYTHMIC_SLOW window (0.5-2.0 Hz) counts
-//like a RHYTHMIC window if the rhythm slowed down gradually (>= FOLLOW_RATIO of the
-//last counted frequency), so a seizure that slows won't be lost. Outside an
-//episode, (or after a sudden drop), it counts as ACTIVE, so walking is ignored.
-//If the median frequency of the last TREND_WINDOWS rhythmic
-//windows drops to <= SLOWDOWN_RATIO of the first TREND_WINDOWS, add
-//SLOWDOWN_BONUS to the score once. Clonic seizures slow from ~2-4 Hz to
-//~0.5-1.5 Hz; brushing teeth / waving stay steady.
-
-//A slowdown is required for an alert. PRE_ALERT needs score >= ALERT_THRESHOLD
-//as well as a detected slowdown. Generalized tonic-clonic seizures slow down during the clonic phase;
-//steady rhythms (waving, brushing teeth) never trigger.
-//Note: Seizures that don't slow down won't be reported.
+//How the FSM detects the tonic and clonic phases is explained in README.md
 
 enum State { MONITORING, CANDIDATE, PRE_ALERT, ALERT, COOLDOWN };
-static signed int score; //Threshold for sending an alert, and the current score.
-//The score is increased by rhythmic windows, and decreased by still or active windows.
-static unsigned int stiff_count; //The count of consecutive STIFF windows (tonic phase) before the shaking starts.
+static signed int score; //raised by rhythmic windows, lowered by still/active/stiff ones
+static unsigned int stiff_count; //STIFF windows (tonic phase) before the shaking starts
 static int32_t cooldown_timer;
 static int32_t cancel_timer;
-static State current_state; //This keeps track of the FSM's current state.
-static EventRecord current_record; //This is what the FSM reports back when an alert is sent.
-//It contains the start time of the episode and the confidence (0-100%).
+static State current_state;
+static EventRecord current_record; //start time and confidence, reported with the alert
 
 //Frequency history of the current episode (only rhythmic windows that counted)
 static float early_freq[TREND_WINDOWS]; //first TREND_WINDOWS
@@ -221,7 +195,7 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
   //A slow rhythm only counts while following an episode that slowed gradually
   Label label = summary.label;
   if (label == RHYTHMIC_SLOW) {
-    bool following = current_state == CANDIDATE && summary.domFreqHz >= FOLLOW_RATIO * follow_freq;
+    bool following = (current_state == CANDIDATE) && (summary.domFreqHz >= FOLLOW_RATIO * follow_freq);
     if (following) {
       label = RHYTHMIC;
     }
@@ -252,8 +226,7 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
         }
       }
       else if (label == ACTIVE || label == STILL) {
-        //Count down instead of resetting: the change from stiff to shaking
-        //often gives a window or two of ACTIVE that shouldn't erase it.
+        //Count down instead of resetting (see README.md)
         if (stiff_count > 0) {
           stiff_count -= 1;
         }
@@ -278,9 +251,7 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
         episode_windows++;
       }
       else if (label == STIFF) {
-        //A stiff arm isn't shaking: lower the score like ACTIVE, so an
-        //accidental episode ends. Keep counting the stiffness, so the
-        //shaking that follows starts a fresh episode with the stiff boost.
+        //Lower the score like ACTIVE, but keep counting the stiffness (see README.md)
         score += SCORE_PER_ACTIVE;
         episode_windows++;
         if (stiff_count < STIFF_COUNT_MAX) {
@@ -288,8 +259,7 @@ FSMEvent fsm_update(const WindowSummary& summary, bool button_pressed, uint32_t 
         }
       }
 
-      //Cap the score, so a long steady rhythm (e.g. 2 min of brushing) doesn't
-      //build up a huge score that takes ages to fall back to 0 afterwards.
+      //Cap the score, so a long steady rhythm doesn't take ages to fall back to 0
       if (score > MAX_SCORE) {
         score = MAX_SCORE;
       }

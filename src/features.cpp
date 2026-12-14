@@ -8,17 +8,18 @@
 //sharp stop/reverse at each end of a stroke.
 //false = accelerometer (the original behaviour). Set to false to go back.
 //Accel RMS and Gyro RMS are computed the same way either way.
-const bool FREQ_FROM_GYRO = true;
+#define FREQ_FROM_GYRO true
 
-const float ACC_NOISE_FLOOR_G = 0.03f; //below = flat window (accel source)
-const float GYRO_NOISE_FLOOR_DPS = 3.0f; //below = flat window (gyro source); still ~2 dps
+#define ACC_NOISE_FLOOR_G 0.03f //below = flat window (accel source)
+#define GYRO_NOISE_FLOOR_DPS 3.0f //below = flat window (gyro source); still ~2 dps
+#define SAT_LIMIT 32760 //raw values at or beyond +-this are saturated
 
-static float ax[N], ay[N], az[N]; //accel per axis, in g
-static float gx[N], gy[N], gz[N]; //gyro per axis, in dps
+static float ax[WINDOW_N], ay[WINDOW_N], az[WINDOW_N]; //accel per axis, in g
+static float gx[WINDOW_N], gy[WINDOW_N], gz[WINDOW_N]; //gyro per axis, in dps
 
 //Convert raw accel counts to g, one array per axis
-static void computeAccAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
-  for (int i = 0; i < N; i++) {
+static void computeAccAxes(const int16_t buf[WINDOW_N][6], LSM6DS3 &imu) {
+  for (int i = 0; i < WINDOW_N; i++) {
     ax[i] = imu.calcAccel(buf[i][3]);
     ay[i] = imu.calcAccel(buf[i][4]);
     az[i] = imu.calcAccel(buf[i][5]);
@@ -31,8 +32,8 @@ static float featAccRms() {
 }
 
 //Convert raw gyro counts to dps, one array per axis
-static void computeGyroAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
-  for (int i = 0; i < N; i++) {
+static void computeGyroAxes(const int16_t buf[WINDOW_N][6], LSM6DS3 &imu) {
+  for (int i = 0; i < WINDOW_N; i++) {
     gx[i] = imu.calcGyro(buf[i][0]);
     gy[i] = imu.calcGyro(buf[i][1]);
     gz[i] = imu.calcGyro(buf[i][2]);
@@ -42,17 +43,16 @@ static void computeGyroAxes(const int16_t buf[N][6], LSM6DS3 &imu) {
 //2. Gyro RMS (dps)
 static float featGyroRms() {
   float s = 0;
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < WINDOW_N; i++) {
     s += gx[i] * gx[i] + gy[i] * gy[i] + gz[i] * gz[i];
   }
-  return sqrtf(s / N);
+  return sqrtf(s / WINDOW_N);
 }
 
 //3. Saturated sample count (raw values near ±full scale)
-static int featSat(const int16_t buf[N][6]) {
-  const int16_t SAT_LIMIT = 32760;
+static int featSat(const int16_t buf[WINDOW_N][6]) {
   int n = 0;
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < WINDOW_N; i++) {
     for (int j = 0; j < 6; j++) {
       if (buf[i][j] >= SAT_LIMIT || buf[i][j] <= -SAT_LIMIT) {
         n++;
@@ -62,7 +62,7 @@ static int featSat(const int16_t buf[N][6]) {
   return n;
 }
 
-Features computeAll(const int16_t buf[N][6], LSM6DS3 &imu) {
+Features computeAll(const int16_t buf[WINDOW_N][6], LSM6DS3 &imu) {
   computeAccAxes(buf, imu);
   computeGyroAxes(buf, imu);
   Features f;

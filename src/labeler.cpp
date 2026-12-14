@@ -1,23 +1,23 @@
 #include "labeler.h"
 
 //Starting thresholds — tune with real recordings.
-const float STILL_ACC_MAX = 0.1f; //g: below = not moving
-const float STILL_GYRO_MAX = 5.0f; //dps: below = not rotating
-const float ACTIVITY_ACC = 0.05f; //g: above = real movement
-const float GYRO_HIGH = 15.0f; //dps: above = confirms shaking
-const float BAND_LO_HZ = 2.0f; //Hz: rhythmic band (inclusive)
-const float BAND_HI_HZ = 5.5f;
-const float SLOW_LO_HZ = 0.5f; //Hz: slowed clonic rhythm goes down to ~0.5 Hz
-const float PERIODICITY_MIN = 0.6f; //0-1: at least = one clear rhythm (inclusive)
+#define STILL_ACC_MAX 0.1f //g: below = not moving
+#define STILL_GYRO_MAX 5.0f //dps: below = not rotating
+#define ACTIVITY_ACC 0.05f //g: above = real movement
+#define GYRO_HIGH 15.0f //dps: above = confirms shaking
+#define BAND_LO_HZ 2.0f //Hz: rhythmic band (inclusive)
+#define BAND_HI_HZ 5.5f
+#define SLOW_LO_HZ 0.5f //Hz: slowed clonic rhythm goes down to ~0.5 Hz
+#define PERIODICITY_MIN 0.6f //0-1: at least = one clear rhythm (inclusive)
 
 //STIFF (tonic phase): the arm hardly moves, but tensed muscles add a small fast
 //tremor (~8-12 Hz). Board tests 2026-12-13: tensing gave Tremor 1.5-7 dps that was
 //most of the movement; resting stayed below 1 dps, but just sitting sometimes
 //reached 1-2.4 dps, so TREMOR_MIN was raised from 1.5 to 2.0.
-const float STIFF_GYRO_MAX = 10.0f; //dps: above = the arm is really moving, not just tensed
-const float STIFF_ACC_MAX = 0.05f; //g: same, for acceleration
-const float TREMOR_MIN = 2.0f; //dps: at least this much fast shaking
-const float TREMOR_SHARE_MIN = 0.5f; //tremor must be >= half of Gyro RMS (fast shaking dominates)
+#define STIFF_GYRO_MAX 10.0f //dps: above = the arm is really moving, not just tensed
+#define STIFF_ACC_MAX 0.05f //g: same, for acceleration
+#define TREMOR_MIN 2.0f //dps: at least this much fast shaking
+#define TREMOR_SHARE_MIN 0.5f //tremor must be >= half of Gyro RMS (fast shaking dominates)
 
 Label label_window(const Features& f) {
   if (f.sat > 0) {

@@ -3,20 +3,21 @@
 #include "imu_sampling.h"
 
 LSM6DS3 imu(I2C_MODE, 0x6A);
-int16_t buf[N][6];
+int16_t buf[WINDOW_N][6];
 
 //true = read the FIFO in bursts (fast, fewer slips); false = library's word-by-word fifoRead()
-const bool FIFO_BURST_READ = true;
+#define FIFO_BURST_READ true
+#define SAMPLES_PER_READ 5 //Wire's receive buffer is 64 bytes -> at most 5 samples (60 bytes) per read
 
 void imu_init() {
-  imu.settings.gyroSampleRate = FS;
-  imu.settings.accelSampleRate = FS;
-  imu.settings.fifoSampleRate = FS;
+  imu.settings.gyroSampleRate = SAMPLE_RATE_HZ;
+  imu.settings.accelSampleRate = SAMPLE_RATE_HZ;
+  imu.settings.fifoSampleRate = SAMPLE_RATE_HZ;
   imu.settings.gyroFifoEnabled = 1;
   imu.settings.gyroFifoDecimation = 1;
   imu.settings.accelFifoEnabled = 1;
   imu.settings.accelFifoDecimation = 1;
-  imu.settings.fifoThreshold = N * 6; //watermark in words
+  imu.settings.fifoThreshold = WINDOW_N * 6; //watermark in words
 
   //startup error check
   if (imu.begin() != 0) {
@@ -67,17 +68,16 @@ bool fillBuffer() {
   }
 
   //Wait for a full window (at most a few ms after dropping < 6 words)
-  while (fifo_words() < N * 6) {
+  while (fifo_words() < WINDOW_N * 6) {
   }
 
   if (FIFO_BURST_READ) {
     //Burst-read whole samples (12 bytes each). The sensor rolls the address back
     //from FIFO_DATA_OUT_H to _L, so one transaction returns consecutive words.
     //Wire's receive buffer is 64 bytes -> at most 5 samples per transaction.
-    const int SAMPLES_PER_READ = 5;
     uint8_t raw[SAMPLES_PER_READ * 12];
-    for (int i = 0; i < N; i += SAMPLES_PER_READ) {
-      int n = min(SAMPLES_PER_READ, N - i);
+    for (int i = 0; i < WINDOW_N; i += SAMPLES_PER_READ) {
+      int n = min(SAMPLES_PER_READ, WINDOW_N - i);
       imu.readRegisterRegion(raw, LSM6DS3_ACC_GYRO_FIFO_DATA_OUT_L, n * 12);
       for (int s = 0; s < n; s++) {
         for (int j = 0; j < 6; j++) {
@@ -88,7 +88,7 @@ bool fillBuffer() {
     }
   }
   else {
-    for (int i = 0; i < N; i++) {
+    for (int i = 0; i < WINDOW_N; i++) {
       for (int j = 0; j < 6; j++) {
         buf[i][j] = imu.fifoRead();
       }
@@ -101,7 +101,7 @@ bool fillBuffer() {
 }
 
 void readBuffer() {
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < WINDOW_N; i++) {
     for (int j = 0; j < 3; j++) {
       Serial.print(imu.calcGyro(buf[i][j]), 2);
       Serial.print(' ');

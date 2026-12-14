@@ -1,10 +1,10 @@
 #include "freq.h"
 #include <arduinoFFT.h>
 
-static float vReal[N];
-static float vImag[N];
-static float power[N / 2 + 1];//summed |X[k]|^2 across axes, bins 0..N/2
-static ArduinoFFT<float> FFT(vReal, vImag, N, (float)FS);
+static float vReal[WINDOW_N];
+static float vImag[WINDOW_N];
+static float power[WINDOW_N / 2 + 1];//summed |X[k]|^2 across axes, bins 0..WINDOW_N/2
+static ArduinoFFT<float> FFT(vReal, vImag, WINDOW_N, (float)SAMPLE_RATE_HZ);
 
 //Harmonic check:
 //true = if there is also a strong peak at HALF the strongest frequency, the
@@ -14,29 +14,29 @@ static ArduinoFFT<float> FFT(vReal, vImag, N, (float)FS);
 //read as ~5.9 Hz with Per ~0.5 because its energy was split between
 //3 Hz and 6 Hz.
 //false = off (report the strongest peak only, the earlier behaviour).
-const bool HARMONIC_CHECK = true;
-const float HARMONIC_RATIO = 0.3f;//half-freq peak needs >= 30% of the main peak's power
-const int HARMONIC_COUNT = 3;//periodicity counts the rhythm at 1x, 2x and 3x
-const float HARMONIC_GATE = 0.1f;//a 2x/3x peak counts if >= 10% of the rhythm's power
+#define HARMONIC_CHECK true
+#define HARMONIC_RATIO 0.3f //half-freq peak needs >= 30% of the main peak's power
+#define HARMONIC_COUNT 3 //periodicity counts the rhythm at 1x, 2x and 3x
+#define HARMONIC_GATE 0.1f //a 2x/3x peak counts if >= 10% of the rhythm's power
 
 //Tremor: tensed muscles (e.g. the stiff tonic phase before clonic jerking) shake
 //with a small, fast vibration of roughly 8-12 Hz. tremorRms measures how much of
 //the movement is faster than TREMOR_LO_HZ, i.e. well above the 2-5.5 Hz seizure band.
-const float TREMOR_LO_HZ = 6.0f;
+#define TREMOR_LO_HZ 6.0f
 
-static float mean_of(const float a[N]) {
+static float mean_of(const float a[WINDOW_N]) {
   float m = 0;
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < WINDOW_N; i++) {
     m += a[i];
   }
-  return m / N;
+  return m / WINDOW_N;
 }
 
 //FFT one mean-removed axis, add its power spectrum; returns the axis variance.
-static float add_axis_power(const float a[N]) {
+static float add_axis_power(const float a[WINDOW_N]) {
   float m = mean_of(a);
   float var = 0;
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < WINDOW_N; i++) {
     vReal[i] = a[i] - m;
     vImag[i] = 0.0f;
     var += vReal[i] * vReal[i];
@@ -44,19 +44,19 @@ static float add_axis_power(const float a[N]) {
   FFT.windowing(FFTWindow::Hamming, FFTDirection::Forward);
   FFT.compute(FFTDirection::Forward);
   FFT.complexToMagnitude();
-  for (int k = 0; k <= N / 2; k++) {
+  for (int k = 0; k <= WINDOW_N / 2; k++) {
     power[k] += vReal[k] * vReal[k];
   }
-  return var / N;
+  return var / WINDOW_N;
 }
 
-//Strongest non-DC bin in lo..hi (clamped to 1..N/2); -1 if the range is empty
+//Strongest non-DC bin in lo..hi (clamped to 1..WINDOW_N/2); -1 if the range is empty
 static int strongest_bin(int lo, int hi) {
   if (lo < 1) {
     lo = 1;
   }
-  if (hi > N / 2) {
-    hi = N / 2;
+  if (hi > WINDOW_N / 2) {
+    hi = WINDOW_N / 2;
   }
   int best = -1;
   for (int k = lo; k <= hi; k++) {
@@ -71,7 +71,7 @@ static int strongest_bin(int lo, int hi) {
 static float band_power(int k, bool used[]) {
   float s = 0.0f;
   for (int j = k - 1; j <= k + 1; j++) {
-    if (j >= 1 && j <= N / 2 && !used[j]) {
+    if (j >= 1 && j <= WINDOW_N / 2 && !used[j]) {
       s += power[j];
       used[j] = true;
     }
@@ -84,24 +84,24 @@ static float band_power(int k, bool used[]) {
 //energy loss and counts each bin twice (positive and negative frequency).
 static float rms_above(float lo_hz) {
   float window_energy = 0.0f;//sum of w[i]^2 for the Hamming window
-  for (int i = 0; i < N; i++) {
-    float w = 0.54f - 0.46f * cosf(2.0f * (float)PI * i / (N - 1));
+  for (int i = 0; i < WINDOW_N; i++) {
+    float w = 0.54f - 0.46f * cosf(2.0f * (float)PI * i / (WINDOW_N - 1));
     window_energy += w * w;
   }
 
-  int lo = (int)ceilf(lo_hz * N / FS);//first bin at or above lo_hz
+  int lo = (int)ceilf(lo_hz * WINDOW_N / SAMPLE_RATE_HZ);//first bin at or above lo_hz
   if (lo < 1) {
     lo = 1;
   }
   float s = 0.0f;
-  for (int k = lo; k <= N / 2; k++) {
+  for (int k = lo; k <= WINDOW_N / 2; k++) {
     s += power[k];
   }
-  return sqrtf(2.0f * s / (N * window_energy));
+  return sqrtf(2.0f * s / (WINDOW_N * window_energy));
 }
 
-Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], float noise_floor) {
-  for (int k = 0; k <= N / 2; k++) {
+Spectrum analyze_spectrum(const float x[WINDOW_N], const float y[WINDOW_N], const float z[WINDOW_N], float noise_floor) {
+  for (int k = 0; k <= WINDOW_N / 2; k++) {
     power[k] = 0.0f;
   }
   float var = add_axis_power(x) + add_axis_power(y) + add_axis_power(z);
@@ -114,22 +114,22 @@ Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], 
   }
 
   float total = 0.0f;//all power except DC (bin 0)
-  for (int k = 1; k <= N / 2; k++) {
+  for (int k = 1; k <= WINDOW_N / 2; k++) {
     total += power[k];
   }
   if (total <= 0.0f) {
     return out;
   }
 
-  int peak = strongest_bin(1, N / 2);
-  bool used[N / 2 + 1] = {false};
+  int peak = strongest_bin(1, WINDOW_N / 2);
+  bool used[WINDOW_N / 2 + 1] = {false};
   float inPeak = band_power(peak, used);//strongest bin and its two neighbours
 
   //Put the combined magnitude spectrum back in vReal for majorPeak()
-  for (int k = 0; k <= N / 2; k++) {
+  for (int k = 0; k <= WINDOW_N / 2; k++) {
     vReal[k] = sqrtf(power[k]);
   }
-  for (int k = N / 2 + 1; k < N; k++) {
+  for (int k = WINDOW_N / 2 + 1; k < WINDOW_N; k++) {
     vReal[k] = 0.0f;
   }
   float freq = FFT.majorPeak();//interpolated frequency of the strongest peak
@@ -155,7 +155,7 @@ Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], 
     inPeak += band_power(fund, used);
     for (int m = 2; m <= HARMONIC_COUNT; m++) {
       int h = strongest_bin(fund * m - 1, fund * m + 1);
-      if (fund * m <= N / 2 && h >= 1 && power[h] >= HARMONIC_GATE * power[fund]) {
+      if (fund * m <= WINDOW_N / 2 && h >= 1 && power[h] >= HARMONIC_GATE * power[fund]) {
         inPeak += band_power(h, used);
       }
     }
@@ -172,16 +172,16 @@ Spectrum analyze_spectrum(const float x[N], const float y[N], const float z[N], 
   return out;
 }
 
-float dynamic_acc_rms(const float ax[N], const float ay[N], const float az[N]) {
+float dynamic_acc_rms(const float ax[WINDOW_N], const float ay[WINDOW_N], const float az[WINDOW_N]) {
   float mx = mean_of(ax);
   float my = mean_of(ay);
   float mz = mean_of(az);
   float s = 0;
-  for (int i = 0; i < N; i++) {
+  for (int i = 0; i < WINDOW_N; i++) {
     float dx = ax[i] - mx;
     float dy = ay[i] - my;
     float dz = az[i] - mz;
     s += dx * dx + dy * dy + dz * dz;
   }
-  return sqrtf(s / N);
+  return sqrtf(s / WINDOW_N);
 }
